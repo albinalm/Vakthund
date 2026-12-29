@@ -369,6 +369,7 @@ public class AuditDiskStoreTests : IDisposable
         AuditPage latest = store.ReadPage(new AuditPageQuery(0, 1, string.Empty, [], []));
         Assert.Equal(first.Id, Assert.Single(latest.Rows).Id);
         Assert.Equal(4, latest.Matches);
+        Assert.Equal(AuditSummary.FromEntry(second), Assert.Single(store.ReadPage(new AuditPageQuery(1, 1, string.Empty, [], [])).Rows));
         var filter = new FilterDescriptor { Property = "StatusCode", FilterOperator = FilterOperator.LessThan, FilterValue = 400, Type = typeof(int?) };
         var sort = new SortDescriptor { Property = "StatusCode", SortOrder = SortOrder.Descending };
         AuditPage page = store.ReadPage(new AuditPageQuery(1, 1, " API ", [filter], [sort]));

@@ -47,9 +47,36 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
         lock (_lock)
         {
             using SqliteConnection connection = OpenConnection();
+            int total = ReadCount(connection);
+            if (string.IsNullOrWhiteSpace(query.Search) && !query.Filters.Any() && !query.Sorts.Any())
+            {
+                return ReadNewestPage(connection, query, total);
+            }
             using var context = new AuditReadContext(connection);
-            return query.Execute(context.Set<AuditSummary>(), ReadCount(connection));
+            return query.Execute(context.Set<AuditSummary>(), total);
         }
+    }
+    private static AuditPage ReadNewestPage(SqliteConnection connection, AuditPageQuery query, int total)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, ClientIp, StatusCode, TargetDurationMs, DurationMs, Upstreamed
+            FROM AuditEntries
+            ORDER BY Timestamp DESC, Id
+            LIMIT $take OFFSET $skip;
+            """;
+        command.Parameters.AddWithValue("$take", Math.Max(0, query.Take));
+        command.Parameters.AddWithValue("$skip", Math.Max(0, query.Skip));
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<AuditSummary> rows = [];
+        while (reader.Read())
+        {
+            rows.Add(new AuditSummary(Guid.Parse(reader.GetString(0)), DateTimeOffset.Parse(reader.GetString(1)), reader.GetString(2),
+                GetNullableString(reader, "Host"), reader.GetString(4), GetNullableString(reader, "Query"), reader.GetString(6),
+                GetNullableString(reader, "ClientIp"), GetNullableInt(reader, "StatusCode"), GetNullableLong(reader, "TargetDurationMs"),
+                reader.GetInt64(10), reader.GetBoolean(11)));
+        }
+        return new AuditPage(rows, total, total);
     }
     private static int ReadCount(SqliteConnection connection)
     {
