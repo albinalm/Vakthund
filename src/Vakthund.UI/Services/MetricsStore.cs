@@ -50,7 +50,7 @@ public class MetricsStore(IOptions<UiOptions> options)
         }
     }
 
-    public void InitializeFromDisk(IReadOnlyCollection<AuditEntry> fallbackEntries)
+    public void InitializeFromDisk(Func<IReadOnlyCollection<AuditEntry>> fallbackEntries)
     {
         if (!PersistMetrics)
         {
@@ -75,7 +75,7 @@ public class MetricsStore(IOptions<UiOptions> options)
             }
             else
             {
-                seedFromAuditEntries = fallbackEntries.Count > 0;
+                seedFromAuditEntries = true;
             }
 
             transaction.Commit();
@@ -83,7 +83,7 @@ public class MetricsStore(IOptions<UiOptions> options)
 
         if (seedFromAuditEntries)
         {
-            AddRange(fallbackEntries);
+            AddRange(fallbackEntries());
         }
     }
 

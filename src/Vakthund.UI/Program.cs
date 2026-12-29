@@ -16,7 +16,7 @@ UiOptions uiOptions = app.Services.GetRequiredService<IOptions<UiOptions>>().Val
 if (uiOptions.StorageMode == StorageMode.Disk)
 {
     IAuditStore auditStore = app.Services.GetRequiredKeyedService<IAuditStore>(StorageMode.Disk);
-    app.Services.GetRequiredService<MetricsStore>().InitializeFromDisk(auditStore.Snapshot());
+    app.Services.GetRequiredService<MetricsStore>().InitializeFromDisk(auditStore.MetricsSeed);
 }
 
 app.Services.GetRequiredService<AuditHubConnection>().Start();

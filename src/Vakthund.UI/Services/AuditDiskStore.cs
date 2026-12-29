@@ -2,6 +2,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 using Vakthund.Shared.Models;
+using Vakthund.UI.Models;
 using Vakthund.UI.Options;
 using Vakthund.UI.Services.Interfaces;
 
@@ -41,6 +42,48 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
         }
     }
 
+    public AuditPage ReadPage(AuditPageQuery query)
+    {
+        lock (_lock)
+        {
+            using SqliteConnection connection = OpenConnection();
+            int total = ReadCount(connection);
+            if (string.IsNullOrWhiteSpace(query.Search) && !query.Filters.Any() && !query.Sorts.Any())
+            {
+                return ReadNewestPage(connection, query, total);
+            }
+            using var context = new AuditReadContext(connection);
+            return query.Execute(context.Set<AuditSummary>(), total);
+        }
+    }
+    private static AuditPage ReadNewestPage(SqliteConnection connection, AuditPageQuery query, int total)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, ClientIp, StatusCode, TargetDurationMs, DurationMs, Upstreamed
+            FROM AuditEntries
+            ORDER BY Timestamp DESC, Id
+            LIMIT $take OFFSET $skip;
+            """;
+        command.Parameters.AddWithValue("$take", Math.Max(0, query.Take));
+        command.Parameters.AddWithValue("$skip", Math.Max(0, query.Skip));
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<AuditSummary> rows = [];
+        while (reader.Read())
+        {
+            rows.Add(new AuditSummary(Guid.Parse(reader.GetString(0)), DateTimeOffset.Parse(reader.GetString(1)), reader.GetString(2),
+                GetNullableString(reader, "Host"), reader.GetString(4), GetNullableString(reader, "Query"), reader.GetString(6),
+                GetNullableString(reader, "ClientIp"), GetNullableInt(reader, "StatusCode"), GetNullableLong(reader, "TargetDurationMs"),
+                reader.GetInt64(10), reader.GetBoolean(11)));
+        }
+        return new AuditPage(rows, total, total);
+    }
+    private static int ReadCount(SqliteConnection connection)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COALESCE(SUM(Entries), 0) FROM AuditCounts;";
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
     public void Add(AuditEntry entry)
     {
         lock (_lock)
@@ -158,14 +201,7 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
             lock (_lock)
             {
                 using SqliteConnection connection = OpenConnection();
-
-                using SqliteCommand command = connection.CreateCommand();
-                command.CommandText = """
-                                      SELECT COUNT(*)
-                                      FROM AuditEntries;
-                                      """;
-
-                return Convert.ToInt32(command.ExecuteScalar());
+                return ReadCount(connection);
             }
         }
     }
@@ -179,10 +215,8 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
                 using SqliteConnection connection = OpenConnection();
                 using SqliteCommand command = connection.CreateCommand();
                 command.CommandText = """
-                                      SELECT StatusCode, COUNT(*)
-                                      FROM AuditEntries
-                                      WHERE StatusCode IS NOT NULL AND Upstreamed = 1
-                                      GROUP BY StatusCode;
+                                      SELECT StatusCode, Entries FROM AuditCounts
+                                      WHERE StatusCode IS NOT NULL AND Entries > 0;
                                       """;
 
                 Dictionary<int, int> statusCounts = [];
@@ -205,7 +239,7 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
 
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
-                                  SELECT *
+                                  SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, StatusCode, DurationMs, TargetDurationMs, Upstreamed
                                   FROM AuditEntries
                                   ORDER BY Timestamp DESC
                                   LIMIT 1;
@@ -214,12 +248,12 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
             using SqliteDataReader reader = command.ExecuteReader();
 
             return reader.Read()
-                ? ReadEntry(reader)
+                ? ReadSummary(reader)
                 : null;
         }
     }
 
-    public IReadOnlyCollection<AuditEntry> Snapshot()
+    public IReadOnlyCollection<AuditEntry> MetricsSeed()
     {
         lock (_lock)
         {
@@ -227,11 +261,17 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
 
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = """
-                                  SELECT *
+                                  SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, StatusCode, DurationMs, TargetDurationMs, Upstreamed
                                   FROM AuditEntries;
                                   """;
 
-            return ReadEntries(command);
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<AuditEntry> entries = [];
+            while (reader.Read())
+            {
+                entries.Add(ReadSummary(reader));
+            }
+            return entries;
         }
     }
 
@@ -326,6 +366,43 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
         {
             // Column already exists in pre-existing databases.
         }
+        EnsureCounts(connection);
+    }
+    private static void EnsureCounts(SqliteConnection connection)
+    {
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'AuditCounts';";
+        if (Convert.ToInt32(command.ExecuteScalar()) == 0)
+        {
+            command.CommandText = """
+                CREATE TABLE AuditCounts (Bucket TEXT PRIMARY KEY, StatusCode INTEGER, Entries INTEGER NOT NULL);
+                INSERT INTO AuditCounts
+                SELECT COALESCE(CAST(Code AS TEXT), 'other'), Code, COUNT(*)
+                FROM (SELECT CASE WHEN Upstreamed = 1 THEN StatusCode END AS Code FROM AuditEntries)
+                GROUP BY Code;
+                """;
+            command.ExecuteNonQuery();
+        }
+        const string increment = """
+            INSERT INTO AuditCounts (Bucket, StatusCode, Entries)
+            VALUES (COALESCE(CAST(CASE WHEN NEW.Upstreamed = 1 THEN NEW.StatusCode END AS TEXT), 'other'),
+                    CASE WHEN NEW.Upstreamed = 1 THEN NEW.StatusCode END, 1)
+            ON CONFLICT(Bucket) DO UPDATE SET Entries = Entries + 1;
+            """;
+        const string decrement = """
+            UPDATE AuditCounts SET Entries = Entries - 1
+            WHERE Bucket = COALESCE(CAST(CASE WHEN OLD.Upstreamed = 1 THEN OLD.StatusCode END AS TEXT), 'other');
+            """;
+        command.CommandText = $"""
+            CREATE TRIGGER IF NOT EXISTS AuditCountInsert AFTER INSERT ON AuditEntries BEGIN {increment} END;
+            CREATE TRIGGER IF NOT EXISTS AuditCountDelete AFTER DELETE ON AuditEntries BEGIN {decrement} END;
+            CREATE TRIGGER IF NOT EXISTS AuditCountUpdate AFTER UPDATE OF StatusCode, Upstreamed ON AuditEntries
+            BEGIN {decrement} {increment} END;
+            """;
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     private static void Upsert(
@@ -489,34 +566,36 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
         return entries;
     }
 
-    private static AuditEntry ReadEntry(SqliteDataReader reader)
-    {
-        return new AuditEntry
+    private static AuditEntry ReadSummary(SqliteDataReader reader) =>
+        new()
         {
             Id = Guid.Parse(reader.GetString(reader.GetOrdinal("Id"))),
             Timestamp = DateTimeOffset.Parse(reader.GetString(reader.GetOrdinal("Timestamp"))),
             Scheme = reader.GetString(reader.GetOrdinal("Scheme")),
             Host = GetNullableString(reader, "Host"),
-            IncomingHost = GetNullableString(reader, "IncomingHost"),
             Path = reader.GetString(reader.GetOrdinal("Path")),
             Query = GetNullableString(reader, "Query"),
             Method = reader.GetString(reader.GetOrdinal("Method")),
-            ClientIp = GetNullableString(reader, "ClientIp"),
-            Headers = DeserializeDictionary(reader.GetString(reader.GetOrdinal("HeadersJson"))),
-            Cookies = DeserializeDictionary(reader.GetString(reader.GetOrdinal("CookiesJson"))),
-            Queries = DeserializeDictionary(reader.GetString(reader.GetOrdinal("QueriesJson"))),
-            ContentType = GetNullableString(reader, "ContentType"),
-            Body = GetNullableString(reader, "Body"),
-            ResponseContentType = GetNullableString(reader, "ResponseContentType"),
-            ResponseBody = GetNullableString(reader, "ResponseBody"),
             StatusCode = GetNullableInt(reader, "StatusCode"),
             TargetDurationMs = GetNullableLong(reader, "TargetDurationMs"),
             DurationMs = reader.GetInt64(reader.GetOrdinal("DurationMs")),
-            MatchedRoute = DeserializeRoute(GetNullableString(reader, "MatchedRouteJson")),
             Upstreamed = reader.GetInt64(reader.GetOrdinal("Upstreamed")) != 0
         };
+    private static AuditEntry ReadEntry(SqliteDataReader reader)
+    {
+        AuditEntry entry = ReadSummary(reader);
+        entry.IncomingHost = GetNullableString(reader, "IncomingHost");
+        entry.ClientIp = GetNullableString(reader, "ClientIp");
+        entry.Headers = DeserializeDictionary(reader.GetString(reader.GetOrdinal("HeadersJson")));
+        entry.Cookies = DeserializeDictionary(reader.GetString(reader.GetOrdinal("CookiesJson")));
+        entry.Queries = DeserializeDictionary(reader.GetString(reader.GetOrdinal("QueriesJson")));
+        entry.ContentType = GetNullableString(reader, "ContentType");
+        entry.Body = GetNullableString(reader, "Body");
+        entry.ResponseContentType = GetNullableString(reader, "ResponseContentType");
+        entry.ResponseBody = GetNullableString(reader, "ResponseBody");
+        entry.MatchedRoute = DeserializeRoute(GetNullableString(reader, "MatchedRouteJson"));
+        return entry;
     }
-
     private static Dictionary<string, string> DeserializeDictionary(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? [];
 

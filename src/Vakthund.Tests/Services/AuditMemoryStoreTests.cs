@@ -80,6 +80,7 @@ public class AuditMemoryStoreTests
             Host = "example.test",
             Path = path,
             Method = "GET",
+            Upstreamed = true,
             StatusCode = statusCode
         };
 }
