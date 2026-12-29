@@ -45,3 +45,6 @@ async function copyToClipboard(text) {
     apply(mq.matches);
     mq.addEventListener('change', e => apply(e.matches));
 })();
+function getViewportHeight() {
+    return window.innerHeight;
+}

@@ -88,13 +88,26 @@ public partial class Home : IDisposable
 
     private static string FormatRequestTimeAxis(object value)
     {
-        string label = value.ToString() ?? "";
+        string label = value.ToString() ?? string.Empty;
         return DateTime.TryParseExact(label, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime time)
-               && time.Second % 10 == 0
+               && time.Second % 20 == 0
             ? label
-            : "";
+            : string.Empty;
     }
 
+    private string FormatResponseTimeAxis(object value)
+    {
+        IReadOnlyList<TimePoint> points = _metrics.ResponseTimeOverTime;
+        int interval = (int)Math.Ceiling(points.Count / 4d);
+        for (int index = 0; index < points.Count; index += interval)
+        {
+            if (points[index].Time == value.ToString())
+            {
+                return points[index].Time;
+            }
+        }
+        return string.Empty;
+    }
     private async Task SetTitle(string title) =>
         await JsRuntime.InvokeVoidAsync("setDocumentTitle", title);
 

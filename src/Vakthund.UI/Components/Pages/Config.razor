@@ -1,15 +1,15 @@
 @page "/config"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
-<div class="mx-auto max-w-4xl space-y-4 px-6 py-6">
+<div class="page-shell space-y-4 wrap-anywhere">
 
     <h1 class="font-display text-xl font-semibold text-gray-100">Configuration</h1>
 
     <Section Title="UI" Expanded="_uiExpanded" OnToggle="ToggleUi">
-        <div class="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 2xl:grid-cols-5">
             <div class="rounded border border-gray-800 bg-gray-950 p-3">
                 <div class="text-xs text-gray-500">Audit Hub URL</div>
-                <div class="mt-1 truncate font-mono text-sm @AuditHubTextClass">
+                <div class="mt-1 font-mono text-sm @AuditHubTextClass">
                     @FormatOptional(AuditHubUrl, "Not configured")
                 </div>
             </div>
@@ -23,7 +23,7 @@
             </div>
             <div class="rounded border border-gray-800 bg-gray-950 p-3">
                 <div class="text-xs text-gray-500">Storage Path</div>
-                <div class="mt-1 truncate font-mono text-sm @StoragePathTextClass">
+                <div class="mt-1 font-mono text-sm @StoragePathTextClass">
                     @FormatStoragePath(UiConfig)
                 </div>
             </div>
@@ -54,20 +54,20 @@
     else if (_config is not null)
     {
         <Section Title="Routes" Count="_config.Routes.Count" Expanded="_routesExpanded" OnToggle="ToggleRoutes">
-            <div class="divide-y divide-gray-800">
+            <div class="grid grid-cols-1 gap-px bg-gray-800 xl:grid-cols-2">
                 @foreach (var route in _config.Routes)
                 {
-                    <div class="grid grid-cols-1 gap-2 px-4 py-3 text-sm md:grid-cols-2">
+                    <div class="grid grid-cols-1 gap-2 bg-gray-950 px-4 py-3 text-sm sm:grid-cols-[1fr_3fr]">
                         <span class="font-mono text-gray-400">@route.Path</span>
                         <div class="min-w-0">
-                            <div class="truncate font-mono text-gray-200">@route.Target</div>
+                            <div class="font-mono text-gray-200">@route.Target</div>
                             @if (!string.IsNullOrWhiteSpace(route.To))
                             {
-                                <div class="mt-1 truncate font-mono text-xs text-gray-500">to @route.To</div>
+                                <div class="mt-1 font-mono text-xs text-gray-500">to @route.To</div>
                             }
                             @if (route.Priority != 0)
                             {
-                                <div class="mt-1 truncate font-mono text-xs text-gray-500">priority @route.Priority</div>
+                                <div class="mt-1 font-mono text-xs text-gray-500">priority @route.Priority</div>
                             }
                             @if (route.Hosts.Count > 0)
                             {

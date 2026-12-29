@@ -365,6 +365,8 @@ public class AuditDiskStoreTests : IDisposable
         DateTimeOffset now = DateTimeOffset.UtcNow;
         AuditEntry first = Entry(now, "/api/one", statusCode: 200);
         AuditEntry second = Entry(now.AddSeconds(-1), "/api/two", statusCode: 201);
+        first.IncomingHost = "shop.example";
+        second.IncomingHost = "api.example";
         store.AddRange([first, second, Entry(now.AddSeconds(-2), "/api/three", statusCode: 500), Entry(now.AddSeconds(-3), "/other", statusCode: 200)]);
         AuditPage latest = store.ReadPage(new AuditPageQuery(0, 1, string.Empty, [], []));
         Assert.Equal(first.Id, Assert.Single(latest.Rows).Id);
@@ -380,6 +382,9 @@ public class AuditDiskStoreTests : IDisposable
         Assert.Empty(store.ReadPage(new AuditPageQuery(0, 10, "%_", [], [])).Rows);
         var date = new FilterDescriptor { Property = "Timestamp", FilterOperator = FilterOperator.GreaterThan, FilterValue = second.Timestamp, Type = typeof(DateTimeOffset) };
         Assert.Equal(first.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, string.Empty, [date], [])).Rows).Id);
+        Assert.Equal(first.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, "SHOP.EXAMPLE", [], [])).Rows).Id);
+        var domain = new FilterDescriptor { Property = nameof(AuditSummary.IncomingHost), FilterOperator = FilterOperator.Equals, FilterValue = "api.example", Type = typeof(string) };
+        Assert.Equal(second.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, string.Empty, [domain], [])).Rows).Id);
         var path = new FilterDescriptor { Property = "Path", FilterOperator = FilterOperator.Contains, FilterValue = "two", Type = typeof(string) };
         Assert.Equal(second.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, string.Empty, [path], [])).Rows).Id);
     }

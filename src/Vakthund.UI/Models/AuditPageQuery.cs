@@ -11,6 +11,7 @@ public sealed record AuditPageQuery(int Skip, int Take, string Search, IEnumerab
         {
             rows = rows.Where(row => row.Method.ToLower().Contains(term)
                                      || (row.StatusCode.HasValue && row.StatusCode.Value.ToString().Contains(term))
+                                     || (row.IncomingHost != null && row.IncomingHost.ToLower().Contains(term))
                                      || (row.Host != null && row.Host.ToLower().Contains(term))
                                      || (row.ClientIp != null && row.ClientIp.ToLower().Contains(term))
                                      || row.Path.ToLower().Contains(term)

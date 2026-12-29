@@ -387,7 +387,13 @@ html:not(.dark) .rz-paginator-page.rz-state-active {
     animation: btn-glow 2s ease-in-out infinite;
 }
 
-.requests-page-shell {
+.page-shell {
     width: 100%;
-    max-width: min(calc(100vw - 3rem), 180rem);
+    padding: clamp(0.75rem, 2vw, 3rem);
+}
+
+.page-shell .rz-pager,
+.page-shell .rz-group-header {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
 }

@@ -2,7 +2,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @* ReSharper disable once Html.PathError *@
 
-<div class="mx-auto max-w-7xl space-y-6 px-6 py-6">
+<div class="page-shell space-y-6">
     <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <h1 class="font-display text-2xl font-semibold text-gray-100">Dashboard</h1>
@@ -13,10 +13,10 @@
         </a>
     </header>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 wrap-anywhere">
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Stored requests</div>
-            <div class="mt-2 font-display text-3xl font-semibold text-gray-100">
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold text-gray-100">
                 @if (MaxAuditEntries == 0)
                 {
                     @_metrics.TotalRequests.ToString("N0")
@@ -29,28 +29,28 @@
         </div>
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Requests/min</div>
-            <div class="mt-2 font-display text-3xl font-semibold text-gray-100">
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold text-gray-100">
                 @_metrics.RequestsPerMin.ToString("N0")
             </div>
         </div>
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Audit loss</div>
-            <div class="mt-2 font-display text-3xl font-semibold @(_metrics.LostAuditEntries > 0 ? "text-red-400" : "text-gray-100")">
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold @(_metrics.LostAuditEntries > 0 ? "text-red-400" : "text-gray-100")">
                 @_metrics.LostAuditEntries.ToString("N0")
             </div>
             <div class="mt-1 text-xs text-gray-600">Last hour</div>
         </div>
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Avg response</div>
-            <div class="mt-2 font-display text-3xl font-semibold text-gray-100">@_metrics.AvgResponseTime.ToString("F0") ms</div>
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold text-gray-100">@_metrics.AvgResponseTime.ToString("F0") ms</div>
         </div>
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Avg target</div>
-            <div class="mt-2 font-display text-3xl font-semibold text-gray-100">@_metrics.AvgTargetResponseTime.ToString("F0") ms</div>
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold text-gray-100">@_metrics.AvgTargetResponseTime.ToString("F0") ms</div>
         </div>
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4">
             <div class="text-sm font-medium text-gray-500">Error rate</div>
-            <div class="mt-2 font-display text-3xl font-semibold @(_metrics.ErrorRate > 10 ? "text-red-400" : "text-gray-100")">
+            <div class="mt-2 font-display text-xl sm:text-3xl font-semibold @(_metrics.ErrorRate > 10 ? "text-red-400" : "text-gray-100")">
                 @_metrics.ErrorRate.ToString("F1")%
             </div>
         </div>
@@ -58,13 +58,13 @@
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4 xl:col-span-2">
-            <div class="mb-3 flex items-center justify-between">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-gray-300">Requests over time</h2>
                 <span class="text-xs text-gray-500">Last 60 sec</span>
             </div>
             @if (_metrics.RequestsOverTime.Count > 0)
             {
-                <RadzenChart Style="height: 240px">
+                <RadzenChart Style="height: clamp(15rem, 30vh, 32rem)">
                     <RadzenAreaSeries Data="@_metrics.RequestsOverTime" CategoryProperty="Time" ValueProperty="Value"
                                       Title="Requests" Smooth="true" />
                     <RadzenCategoryAxis Formatter="@FormatRequestTimeAxis" />
@@ -76,7 +76,7 @@
             }
             else
             {
-                <div class="flex h-60 items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">Waiting for traffic</div>
+                <div class="flex h-[clamp(15rem,30vh,32rem)] items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">Waiting for traffic</div>
             }
         </div>
 
@@ -84,7 +84,7 @@
             <h2 class="mb-3 text-sm font-semibold text-gray-300">Status codes</h2>
             @if (_metrics.StatusDistribution.Count > 0)
             {
-                <RadzenChart Style="height: 240px">
+                <RadzenChart Style="height: clamp(15rem, 30vh, 32rem)">
                     <RadzenDonutSeries Data="@_metrics.StatusDistribution" CategoryProperty="Label" ValueProperty="Count">
                         <TitleTemplate>
                             <div style="text-align:center">
@@ -97,25 +97,25 @@
             }
             else
             {
-                <div class="flex h-60 items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No responses yet</div>
+                <div class="flex h-[clamp(15rem,30vh,32rem)] items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No responses yet</div>
             }
         </div>
     </div>
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div class="rounded-lg border border-gray-700 bg-gray-900 p-4 xl:col-span-2">
-            <div class="mb-3 flex items-center justify-between">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold text-gray-300">Response time</h2>
                 <span class="text-xs text-gray-500">Last hour</span>
             </div>
             @if (_metrics.ResponseTimeOverTime.Count > 0)
             {
-                <RadzenChart Style="height: 200px">
+                <RadzenChart Style="height: clamp(13rem, 26vh, 28rem)">
                     <RadzenLineSeries Data="@_metrics.ResponseTimeOverTime" CategoryProperty="Time" ValueProperty="Value"
                                       Title="Avg ms" Smooth="true">
                         <RadzenMarkers Visible="false" />
                     </RadzenLineSeries>
-                    <RadzenCategoryAxis />
+                    <RadzenCategoryAxis Formatter="@FormatResponseTimeAxis" />
                     <RadzenValueAxis>
                         <RadzenGridLines Visible="true" />
                     </RadzenValueAxis>
@@ -124,7 +124,7 @@
             }
             else
             {
-                <div class="flex h-48 items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No timings yet</div>
+                <div class="flex h-[clamp(13rem,26vh,28rem)] items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No timings yet</div>
             }
         </div>
 
@@ -132,7 +132,7 @@
             <h2 class="mb-3 text-sm font-semibold text-gray-300">Latest request</h2>
             @if (_metrics.LatestRequest is null)
             {
-                <div class="flex h-48 items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No request captured</div>
+                <div class="flex h-[clamp(13rem,26vh,28rem)] items-center justify-center rounded border border-dashed border-gray-700 text-sm text-gray-600">No request captured</div>
             }
             else
             {

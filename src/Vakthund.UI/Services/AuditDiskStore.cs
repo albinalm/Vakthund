@@ -60,7 +60,7 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
     {
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, ClientIp, StatusCode, TargetDurationMs, DurationMs, Upstreamed
+            SELECT Id, Timestamp, Scheme, Host, Path, Query, Method, ClientIp, StatusCode, TargetDurationMs, DurationMs, Upstreamed, IncomingHost
             FROM AuditEntries
             ORDER BY Timestamp DESC, Id
             LIMIT $take OFFSET $skip;
@@ -74,7 +74,7 @@ public class AuditDiskStore(IOptions<UiOptions> options) : IAuditStore
             rows.Add(new AuditSummary(Guid.Parse(reader.GetString(0)), DateTimeOffset.Parse(reader.GetString(1)), reader.GetString(2),
                 GetNullableString(reader, "Host"), reader.GetString(4), GetNullableString(reader, "Query"), reader.GetString(6),
                 GetNullableString(reader, "ClientIp"), GetNullableInt(reader, "StatusCode"), GetNullableLong(reader, "TargetDurationMs"),
-                reader.GetInt64(10), reader.GetBoolean(11)));
+                reader.GetInt64(10), reader.GetBoolean(11), GetNullableString(reader, "IncomingHost")));
         }
         return new AuditPage(rows, total, total);
     }
