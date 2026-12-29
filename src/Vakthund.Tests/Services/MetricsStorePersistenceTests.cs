@@ -34,7 +34,7 @@ public class MetricsStorePersistenceTests : IDisposable
         ]);
 
         MetricsStore second = Store();
-        second.InitializeFromDisk([]);
+        second.InitializeFromDisk(() => []);
 
         MetricsSnapshot snapshot = second.Snapshot();
         MetricsBucketSnapshot bucket = Assert.Single(snapshot.MinuteBuckets);
@@ -52,7 +52,7 @@ public class MetricsStorePersistenceTests : IDisposable
         first.AddRange([retained, deleted]);
 
         MetricsStore second = Store();
-        second.InitializeFromDisk([retained]);
+        second.InitializeFromDisk(() => throw new InvalidOperationException("Unexpected history scan"));
 
         MetricsBucketSnapshot bucket = Assert.Single(second.Snapshot().MinuteBuckets);
         Assert.Equal(2, bucket.Count);
@@ -67,10 +67,10 @@ public class MetricsStorePersistenceTests : IDisposable
         AuditEntry existing = Entry(DateTimeOffset.UtcNow, durationMs: 125);
 
         MetricsStore first = Store();
-        first.InitializeFromDisk([existing]);
+        first.InitializeFromDisk(() => [existing]);
 
         MetricsStore second = Store();
-        second.InitializeFromDisk([]);
+        second.InitializeFromDisk(() => []);
 
         MetricsBucketSnapshot bucket = Assert.Single(second.Snapshot().MinuteBuckets);
         Assert.Equal(1, bucket.Count);
@@ -88,7 +88,7 @@ public class MetricsStorePersistenceTests : IDisposable
         ]);
 
         MetricsStore second = Store(retention: "1h");
-        second.InitializeFromDisk([]);
+        second.InitializeFromDisk(() => []);
 
         MetricsBucketSnapshot bucket = Assert.Single(second.Snapshot().MinuteBuckets);
         Assert.Equal(1, bucket.Count);

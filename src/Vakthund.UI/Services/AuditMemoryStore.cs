@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Vakthund.Shared.Models;
+using Vakthund.UI.Models;
 using Vakthund.UI.Options;
 using Vakthund.UI.Services.Interfaces;
 
@@ -10,6 +11,15 @@ public class AuditMemoryStore(IOptions<UiOptions> options) : IAuditStore
     private readonly Dictionary<Guid, AuditEntry> _entries = [];
     private readonly Lock _lock = new();
 
+    public AuditPage ReadPage(AuditPageQuery query)
+    {
+        AuditEntry[] entries;
+        lock (_lock)
+        {
+            entries = _entries.Values.ToArray();
+        }
+        return query.Execute(entries.Select(AuditSummary.FromEntry).AsQueryable(), entries.Length);
+    }
     public void Add(AuditEntry entry)
     {
         lock (_lock)
@@ -79,7 +89,7 @@ public class AuditMemoryStore(IOptions<UiOptions> options) : IAuditStore
         {
             lock (_lock)
                 return _entries.Values
-                    .Where(entry => entry.StatusCode.HasValue)
+                    .Where(entry => entry.Upstreamed && entry.StatusCode.HasValue)
                     .GroupBy(entry => entry.StatusCode!.Value)
                     .ToDictionary(group => group.Key, group => group.Count());
         }
@@ -91,7 +101,7 @@ public class AuditMemoryStore(IOptions<UiOptions> options) : IAuditStore
             return _entries.Values.OrderByDescending(e => e.Timestamp).FirstOrDefault();
     }
 
-    public IReadOnlyCollection<AuditEntry> Snapshot()
+    public IReadOnlyCollection<AuditEntry> MetricsSeed()
     {
         lock (_lock)
             return _entries.Values.ToArray();

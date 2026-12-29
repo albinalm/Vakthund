@@ -1,6 +1,9 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
+using Radzen;
 using Vakthund.Shared.Models;
+using Vakthund.UI.Models;
+using Vakthund.UI.Services.Interfaces;
 using Vakthund.UI.Options;
 using Vakthund.UI.Services;
 
@@ -353,6 +356,66 @@ public class AuditDiskStoreTests : IDisposable
         Assert.Equal("203.0.113.42", store.Get(entry.Id)?.ClientIp);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReadPage_FiltersAndSortsBeforePaging(bool disk)
+    {
+        IAuditStore store = disk ? Store() : new AuditMemoryStore(Options.Create(new UiOptions()));
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AuditEntry first = Entry(now, "/api/one", statusCode: 200);
+        AuditEntry second = Entry(now.AddSeconds(-1), "/api/two", statusCode: 201);
+        store.AddRange([first, second, Entry(now.AddSeconds(-2), "/api/three", statusCode: 500), Entry(now.AddSeconds(-3), "/other", statusCode: 200)]);
+        AuditPage latest = store.ReadPage(new AuditPageQuery(0, 1, string.Empty, [], []));
+        Assert.Equal(first.Id, Assert.Single(latest.Rows).Id);
+        Assert.Equal(4, latest.Matches);
+        var filter = new FilterDescriptor { Property = "StatusCode", FilterOperator = FilterOperator.LessThan, FilterValue = 400, Type = typeof(int?) };
+        var sort = new SortDescriptor { Property = "StatusCode", SortOrder = SortOrder.Descending };
+        AuditPage page = store.ReadPage(new AuditPageQuery(1, 1, " API ", [filter], [sort]));
+        Assert.Equal(4, page.Total);
+        Assert.Equal(2, page.Matches);
+        Assert.Equal(first.Id, Assert.Single(page.Rows).Id);
+        Assert.Equal(1, store.ReadPage(new AuditPageQuery(0, 10, "201", [], [])).Matches);
+        Assert.Empty(store.ReadPage(new AuditPageQuery(0, 10, "%_", [], [])).Rows);
+        var date = new FilterDescriptor { Property = "Timestamp", FilterOperator = FilterOperator.GreaterThan, FilterValue = second.Timestamp, Type = typeof(DateTimeOffset) };
+        Assert.Equal(first.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, string.Empty, [date], [])).Rows).Id);
+        var path = new FilterDescriptor { Property = "Path", FilterOperator = FilterOperator.Contains, FilterValue = "two", Type = typeof(string) };
+        Assert.Equal(second.Id, Assert.Single(store.ReadPage(new AuditPageQuery(0, 10, string.Empty, [path], [])).Rows).Id);
+    }
+    [Fact]
+    public void Counts_TrackReplacementRetentionAndDeletionAcrossReopen()
+    {
+        AuditDiskStore store = Store(max: 2);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AuditEntry current = Entry(now, statusCode: 200);
+        store.AddRange([Entry(now.AddSeconds(-1), statusCode: 400), current, Entry(now.AddSeconds(1), statusCode: 403, upstreamed: false)]);
+        Assert.Equal(2, store.Count);
+        Assert.Equal(200, Assert.Single(store.StatusCounts).Key);
+        store.Add(Entry(now, id: current.Id, statusCode: 502));
+        Assert.Equal(502, Assert.Single(Store().StatusCounts).Key);
+        store.Delete([current.Id]);
+        Assert.Empty(Store().StatusCounts);
+        Assert.Equal(1, Store().Count);
+    }
+    [Fact]
+    public void Counts_SeedExistingRowsWithoutReadingPayloads()
+    {
+        AuditDiskStore store = Store();
+        store.AddRange([Entry(statusCode: 200), Entry(statusCode: 200), Entry(statusCode: null), Entry(statusCode: 401, upstreamed: false)]);
+        using (var connection = new SqliteConnection($"Data Source={_dbPath}"))
+        {
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE AuditCounts; UPDATE AuditEntries SET HeadersJson = 'unreadable';";
+            command.ExecuteNonQuery();
+        }
+        AuditDiskStore reopened = Store();
+        Assert.Equal(4, reopened.Count);
+        Assert.Equal(2, reopened.StatusCounts[200]);
+        Assert.NotNull(reopened.Latest());
+        Assert.Equal(4, reopened.MetricsSeed().Count);
+        Assert.Single(reopened.ReadPage(new AuditPageQuery(0, 1, string.Empty, [], [])).Rows);
+    }
     private static AuditEntry Entry(
         DateTimeOffset? timestamp = null,
         string path = "/api",

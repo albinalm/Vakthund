@@ -4,8 +4,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using Radzen;
 using Radzen.Blazor;
-using Vakthund.Shared.Models;
 using Vakthund.UI.Enums;
+using Vakthund.UI.Models;
 using Vakthund.UI.Options;
 using Vakthund.UI.Services;
 using Vakthund.UI.Services.Interfaces;
@@ -29,10 +29,12 @@ public partial class Requests : IDisposable
     private const string DefaultProfileName = "Default";
 
     private readonly IEnumerable<int> _pageSizeOptions = [10, 20, 30, 50];
-    private RadzenDataGrid<AuditEntry> _grid = null!;
-    private readonly List<AuditEntry> _entries = [];
-    private IList<AuditEntry> _selectedEntries = [];
-    private string _searchText = "";
+    private RadzenDataGrid<AuditSummary> _grid = null!;
+    private IReadOnlyList<AuditSummary>? _entries;
+    private int _matches;
+    private CancellationTokenSource? _searchDelay;
+    private IList<AuditSummary> _selectedEntries = [];
+    private string _searchText = string.Empty;
     private int _loadedCount;
     private bool _hasNewRequests;
     private bool _disposed;
@@ -44,9 +46,7 @@ public partial class Requests : IDisposable
 
     private DataGridSettings? Settings { get; set; }
 
-    private IReadOnlyList<AuditEntry> VisibleEntries => string.IsNullOrWhiteSpace(_searchText)
-        ? _entries
-        : _entries.Where(MatchesSearch).ToArray();
+    private IReadOnlyList<AuditSummary> VisibleEntries => _entries ?? [];
 
     private int SelectedCount => _selectedEntries.Count;
 
@@ -56,7 +56,6 @@ public partial class Requests : IDisposable
     protected override void OnInitialized()
     {
         AuditStore = ServiceProvider.GetRequiredKeyedService<IAuditStore>(Options.Value.StorageMode);
-        LoadEntries();
         _ = PollLoopAsync(_cts.Token);
     }
 
@@ -186,8 +185,8 @@ public partial class Requests : IDisposable
 
     private void SelectAllVisible()
     {
-        Dictionary<Guid, AuditEntry> selectedById = _selectedEntries.ToDictionary(entry => entry.Id);
-        foreach (AuditEntry entry in VisibleEntries)
+        Dictionary<Guid, AuditSummary> selectedById = _selectedEntries.ToDictionary(entry => entry.Id);
+        foreach (AuditSummary entry in VisibleEntries)
         {
             selectedById[entry.Id] = entry;
         }
@@ -197,7 +196,7 @@ public partial class Requests : IDisposable
 
     private void ClearSelection() => _selectedEntries = [];
 
-    private bool IsEntrySelected(AuditEntry entry) =>
+    private bool IsEntrySelected(AuditSummary entry) =>
         _selectedEntries.Any(selectedEntry => selectedEntry.Id == entry.Id);
 
     private void ToggleSelectAllVisible(bool selected)
@@ -212,9 +211,9 @@ public partial class Requests : IDisposable
         _selectedEntries = _selectedEntries.Where(entry => !visibleIds.Contains(entry.Id)).ToList();
     }
 
-    private void ToggleEntrySelection(AuditEntry entry, bool selected)
+    private void ToggleEntrySelection(AuditSummary entry, bool selected)
     {
-        List<AuditEntry> selectedEntries = _selectedEntries
+        List<AuditSummary> selectedEntries = _selectedEntries
             .Where(selectedEntry => selectedEntry.Id != entry.Id)
             .ToList();
 
@@ -250,8 +249,7 @@ public partial class Requests : IDisposable
 
         int deleted = AuditStore.Delete(selectedIds);
         ClearSelection();
-        LoadEntries();
-        await _grid.Reload();
+        await _grid.FirstPage(true);
 
         ToastService.Show(
             "Requests deleted",
@@ -303,50 +301,40 @@ public partial class Requests : IDisposable
     private async Task SetTitle(string title) =>
         await JsRuntime.InvokeVoidAsync("setDocumentTitle", title);
 
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => _grid.Reload();
+    private async Task SearchAsync()
     {
-        LoadEntries();
-        await _grid.Reload();
-    }
-
-    private void LoadEntries()
-    {
-        _entries.Clear();
-        _entries.AddRange(AuditStore.All.OrderByDescending(e => e.Timestamp));
-        _loadedCount = AuditStore.Count;
-        _hasNewRequests = false;
-        PruneSelectionToLoadedEntries();
-    }
-
-    private void PruneSelectionToLoadedEntries()
-    {
-        if (_selectedEntries.Count == 0)
+        _searchDelay?.Cancel();
+        using var delay = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        _searchDelay = delay;
+        try
         {
-            return;
+            await Task.Delay(300, delay.Token);
+            await _grid.FirstPage(true);
         }
-
-        HashSet<Guid> selectedIds = _selectedEntries.Select(entry => entry.Id).ToHashSet();
-        _selectedEntries = _entries.Where(entry => selectedIds.Contains(entry.Id)).ToList();
+        catch (OperationCanceledException) when (delay.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (_searchDelay == delay)
+            {
+                _searchDelay = null;
+            }
+        }
     }
-
+    private void LoadPage(LoadDataArgs args)
+    {
+        AuditPage page = AuditStore.ReadPage(new AuditPageQuery(args.Skip ?? 0, args.Top ?? 10, _searchText, args.Filters ?? [], args.Sorts ?? []));
+        _entries = page.Rows;
+        _matches = page.Matches;
+        _loadedCount = page.Total;
+        _hasNewRequests = false;
+    }
     public void Dispose()
     {
         _disposed = true;
         _cts.Cancel();
         _cts.Dispose();
     }
-
-    private bool MatchesSearch(AuditEntry entry)
-    {
-        string term = _searchText.Trim();
-        return Contains(entry.Method, term)
-               || Contains(entry.StatusCode?.ToString(), term)
-               || Contains(entry.Host, term)
-               || Contains(entry.ClientIp, term)
-               || Contains(entry.Path, term)
-               || Contains(entry.Query, term);
-    }
-
-    private static bool Contains(string? value, string term) =>
-        value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
 }
