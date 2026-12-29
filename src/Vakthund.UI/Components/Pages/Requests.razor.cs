@@ -28,6 +28,7 @@ public partial class Requests : IDisposable
     private const string ActiveProfileKey = "Requests_GridActiveProfile";
     private const string DefaultProfileName = "Default";
 
+    private int _pageSize = 10;
     private readonly IEnumerable<int> _pageSizeOptions = [10, 20, 30, 50];
     private RadzenDataGrid<AuditSummary> _grid = null!;
     private IReadOnlyList<AuditSummary>? _entries;
@@ -66,6 +67,10 @@ public partial class Requests : IDisposable
             return;
         }
 
+        int height = await JsRuntime.InvokeAsync<int>("getViewportHeight");
+        const int controlsHeight = 350;
+        const int rowHeight = 46;
+        _pageSize = _pageSizeOptions.LastOrDefault(size => height >= controlsHeight + size * rowHeight, 10);
         await SetTitle("Requests — Vakthund");
         await LoadAsync();
         StateHasChanged();
@@ -325,7 +330,7 @@ public partial class Requests : IDisposable
     }
     private void LoadPage(LoadDataArgs args)
     {
-        AuditPage page = AuditStore.ReadPage(new AuditPageQuery(args.Skip ?? 0, args.Top ?? 10, _searchText, args.Filters ?? [], args.Sorts ?? []));
+        AuditPage page = AuditStore.ReadPage(new AuditPageQuery(args.Skip ?? 0, args.Top ?? _pageSize, _searchText, args.Filters ?? [], args.Sorts ?? []));
         _entries = page.Rows;
         _matches = page.Matches;
         _loadedCount = page.Total;
